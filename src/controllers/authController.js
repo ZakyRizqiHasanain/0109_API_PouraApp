@@ -1,16 +1,17 @@
+const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 
 function generateTokens(user) {
     const accessToken = jwt.sign(
-        { id: user.id, email: user.email, role: user.role },
+        { id: user.id, email: user.email, role: user.role, jti: crypto.randomUUID() },
         process.env.JWT_ACCESS_SECRET,
         { expiresIn: process.env.JWT_ACCESS_EXPIRES || '15m' }
     );
 
     const refreshToken = jwt.sign(
-        { id: user.id },
+        { id: user.id, jti: crypto.randomUUID() },
         process.env.JWT_REFRESH_SECRET,
         { expiresIn: process.env.JWT_REFRESH_EXPIRES || '7d' }
     );
