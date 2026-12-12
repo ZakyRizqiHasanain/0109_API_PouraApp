@@ -1,8 +1,8 @@
-# Poura REST API (`0109_API_Poura`)
+# Poura REST API (`0109_API_PouraApp`)
 
 Backend REST API untuk aplikasi kasir dan inventaris kafe **Poura** menggunakan Node.js, Express.js, dan PostgreSQL 18.
 
-- **Repository API:** `0109_API_Poura`
+- **Repository API:** `0109_API_PouraApp`
 - **Repository Utama (Mobile Android):** [`0109_PouraApp`](https://github.com/ZakyRizqiHasanain/0109_PouraApp)
 - **Author:** Zaky Rizqi Hasanain
 
