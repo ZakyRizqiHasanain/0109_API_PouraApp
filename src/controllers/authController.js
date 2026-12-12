@@ -107,4 +107,55 @@ async function login(req, res) {
     }
 }
 
-module.exports = { register, login };
+async function refresh(req, res) {
+    try {
+        const { refresh_token } = req.body;
+        if (!refresh_token) {
+            return res.status(400).json({ message: 'Refresh token wajib dikirim' });
+        }
+
+        let decoded;
+        try {
+            decoded = jwt.verify(refresh_token, process.env.JWT_REFRESH_SECRET);
+        } catch {
+            return res.status(401).json({ message: 'Refresh token tidak valid atau sudah kedaluwarsa' });
+        }
+
+        const result = await pool.query(
+            'SELECT id, name, email, role, created_at FROM users WHERE id = $1 AND refresh_token = $2',
+            [decoded.id, refresh_token]
+        );
+        if (result.rows.length === 0) {
+            return res.status(401).json({ message: 'Sesi sudah berakhir, silakan login ulang' });
+        }
+
+        const user = result.rows[0];
+        const { accessToken, refreshToken } = generateTokens(user);
+        await pool.query('UPDATE users SET refresh_token = $1 WHERE id = $2', [refreshToken, user.id]);
+
+        return res.status(200).json({
+            message: 'Token berhasil diperbarui',
+            access_token: accessToken,
+            refresh_token: refreshToken,
+            user,
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+}
+
+async function logout(req, res) {
+    try {
+        const { refresh_token } = req.body;
+        if (!refresh_token) {
+            return res.status(400).json({ message: 'Refresh token wajib dikirim untuk logout' });
+        }
+
+        await pool.query('UPDATE users SET refresh_token = NULL WHERE refresh_token = $1', [refresh_token]);
+        return res.status(200).json({ message: 'Logout berhasil' });
+    } catch (err) {
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+}
+
+module.exports = { register, login, refresh, logout };
