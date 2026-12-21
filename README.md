@@ -25,12 +25,14 @@ poura_backend/
 │   │   └── db.js                          # Konfigurasi connection pool PostgreSQL
 │   ├── controllers/
 │   │   ├── authController.js              # Register, login, refresh token, dan logout
-│   │   └── rawMaterialController.js       # CRUDS stok bahan baku & kalkulasi field dinamis
+│   │   ├── rawMaterialController.js       # CRUDS stok bahan baku & kalkulasi field dinamis
+│   │   └── menuController.js              # CRUDS katalog menu, resep, HPP & kuota porsi real-time
 │   ├── middlewares/
 │   │   └── authMiddleware.js              # Middleware verifyToken & requireRole (owner/kasir)
 │   ├── routes/
 │   │   ├── authRoutes.js                  # Routing /api/auth/*
-│   │   └── rawMaterialRoutes.js           # Routing /api/raw-materials/*
+│   │   ├── rawMaterialRoutes.js           # Routing /api/raw-materials/*
+│   │   └── menuRoutes.js                  # Routing /api/menus/*
 │   └── app.js                             # Entry point Express & health check
 ├── .env.example                           # Template variabel environment
 ├── .gitignore
@@ -83,3 +85,12 @@ poura_backend/
 | `POST` | `/api/raw-materials` | `owner` | Tambah bahan baku baru (mendukung kalkulasi otomatis `unit_cost = total_purchase_price / current_stock`) |
 | `PUT` | `/api/raw-materials/:id` | `owner` | Perbarui data bahan baku & batas minimum |
 | `DELETE` | `/api/raw-materials/:id` | `owner` | Hapus bahan baku (`409 Conflict` jika masih terdaftar di `menu_recipes`) |
+
+### 4. Katalog Menu & Resep HPP — CRUDS (`/api/menus`)
+| Method | Endpoint | Akses | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/menus` | `owner`, `kasir` | Daftar katalog menu + filter `?search=` (nama/kode/kategori/status) beserta `calculated_hpp`, `profit_margin`, `available_portions`, `availability_status`, dan daftar resep |
+| `GET` | `/api/menus/:id` | `owner`, `kasir` | Detail menu beserta komposisi takaran bahan resep |
+| `POST` | `/api/menus` | `owner` | Tambah menu beserta daftar dinamis resep (`menu_recipes`) |
+| `PUT` | `/api/menus/:id` | `owner` | Perbarui menu beserta resep dan hitung ulang HPP & kuota porsi |
+| `DELETE` | `/api/menus/:id` | `owner` | Hapus menu (`409 Conflict` jika sudah tercatat di `order_items`) |
