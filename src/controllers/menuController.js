@@ -51,6 +51,25 @@ function parseMenuPayload(body) {
     };
 }
 
+async function ensureMaterialsExist(client, recipes) {
+    const materialIds = recipes.map((r) => r.raw_material_id);
+    const foundMaterials = await client.query(
+        'SELECT id FROM raw_materials WHERE id = ANY($1::uuid[])',
+        [materialIds]
+    );
+    return foundMaterials.rows.length === materialIds.length;
+}
+
+async function insertMenuRecipes(client, menuId, recipes) {
+    for (const r of recipes) {
+        await client.query(
+            `INSERT INTO menu_recipes (menu_id, raw_material_id, quantity_needed)
+             VALUES ($1, $2, $3)`,
+            [menuId, r.raw_material_id, r.quantity_needed]
+        );
+    }
+}
+
 async function buildMenusWithRecipes(menuRows, db = pool) {
     if (menuRows.length === 0) return [];
 
@@ -141,12 +160,7 @@ async function createMenu(req, res) {
             return res.status(409).json({ message: `Kode menu ${code} sudah terdaftar` });
         }
 
-        const materialIds = recipes.map((r) => r.raw_material_id);
-        const foundMaterials = await client.query(
-            'SELECT id FROM raw_materials WHERE id = ANY($1::uuid[])',
-            [materialIds]
-        );
-        if (foundMaterials.rows.length !== materialIds.length) {
+        if (!(await ensureMaterialsExist(client, recipes))) {
             await client.query('ROLLBACK');
             return res.status(400).json({
                 message: 'Salah satu bahan baku pada resep tidak ditemukan di database',
@@ -161,14 +175,7 @@ async function createMenu(req, res) {
         );
         const insertedMenu = insertedMenuRes.rows[0];
 
-        for (const r of recipes) {
-            await client.query(
-                `INSERT INTO menu_recipes (menu_id, raw_material_id, quantity_needed)
-                 VALUES ($1, $2, $3)`,
-                [insertedMenu.id, r.raw_material_id, r.quantity_needed]
-            );
-        }
-
+        await insertMenuRecipes(client, insertedMenu.id, recipes);
         await client.query('COMMIT');
 
         const [fullMenu] = await buildMenusWithRecipes([insertedMenu]);
@@ -184,6 +191,161 @@ async function createMenu(req, res) {
     }
 }
 
+async function getAllMenus(req, res) {
+    try {
+        const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+
+        const result = await pool.query(
+            `SELECT * FROM menus
+             ORDER BY updated_at DESC, name ASC`
+        );
+
+        let menus = await buildMenusWithRecipes(result.rows);
+
+        if (search) {
+            menus = menus.filter(
+                (m) =>
+                    m.name.toLowerCase().includes(search) ||
+                    m.code.toLowerCase().includes(search) ||
+                    m.category.toLowerCase().includes(search) ||
+                    m.availability_status.toLowerCase().includes(search)
+            );
+        }
+
+        return res.status(200).json({
+            message: menus.length > 0 ? 'Daftar menu berhasil dimuat' : 'Menu tidak ditemukan',
+            data: menus,
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+}
+
+async function getMenuById(req, res) {
+    try {
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) {
+            return res.status(400).json({ message: 'Format ID menu tidak valid' });
+        }
+
+        const result = await pool.query('SELECT * FROM menus WHERE id = $1', [id]);
+        if (result.rows.length === 0) {
+            return res.status(404).json({ message: 'Menu tidak ditemukan' });
+        }
+
+        const [fullMenu] = await buildMenusWithRecipes(result.rows);
+        return res.status(200).json({
+            message: 'Detail menu berhasil dimuat',
+            data: fullMenu,
+        });
+    } catch (err) {
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+}
+
+async function updateMenu(req, res) {
+    const { id } = req.params;
+    if (!UUID_REGEX.test(id)) {
+        return res.status(400).json({ message: 'Format ID menu tidak valid' });
+    }
+
+    const parsed = parseMenuPayload(req.body);
+    if (parsed.error) {
+        return res.status(400).json({ message: parsed.error });
+    }
+
+    const { code, name, category, sellingPrice, description, recipes } = parsed.data;
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        const existing = await client.query('SELECT id FROM menus WHERE id = $1', [id]);
+        if (existing.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ message: 'Menu tidak ditemukan' });
+        }
+
+        const dupCode = await client.query('SELECT id FROM menus WHERE code = $1 AND id <> $2', [code, id]);
+        if (dupCode.rows.length > 0) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ message: `Kode menu ${code} sudah digunakan menu lain` });
+        }
+
+        if (!(await ensureMaterialsExist(client, recipes))) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({
+                message: 'Salah satu bahan baku pada resep tidak ditemukan di database',
+            });
+        }
+
+        const updatedRes = await client.query(
+            `UPDATE menus
+             SET code = $1, name = $2, category = $3, selling_price = $4,
+                 description = $5, updated_at = CURRENT_TIMESTAMP
+             WHERE id = $6
+             RETURNING *`,
+            [code, name, category, sellingPrice, description, id]
+        );
+
+        await client.query('DELETE FROM menu_recipes WHERE menu_id = $1', [id]);
+        await insertMenuRecipes(client, id, recipes);
+
+        await client.query('COMMIT');
+
+        const [fullMenu] = await buildMenusWithRecipes([updatedRes.rows[0]]);
+        return res.status(200).json({
+            message: 'Menu dan resep berhasil diperbarui',
+            data: fullMenu,
+        });
+    } catch (err) {
+        await client.query('ROLLBACK');
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    } finally {
+        client.release();
+    }
+}
+
+async function deleteMenu(req, res) {
+    try {
+        const { id } = req.params;
+        if (!UUID_REGEX.test(id)) {
+            return res.status(400).json({ message: 'Format ID menu tidak valid' });
+        }
+
+        const existing = await pool.query('SELECT id, name FROM menus WHERE id = $1', [id]);
+        if (existing.rows.length === 0) {
+            return res.status(404).json({ message: 'Menu tidak ditemukan' });
+        }
+
+        const usedInOrders = await pool.query(
+            'SELECT 1 FROM order_items WHERE menu_id = $1 LIMIT 1',
+            [id]
+        );
+        if (usedInOrders.rows.length > 0) {
+            return res.status(409).json({
+                message: 'Menu sudah tercatat di riwayat order',
+            });
+        }
+
+        await pool.query('DELETE FROM menus WHERE id = $1', [id]);
+        return res.status(200).json({
+            message: `Menu ${existing.rows[0].name} berhasil dihapus`,
+        });
+    } catch (err) {
+        if (err.code === '23503') {
+            return res.status(409).json({
+                message: 'Menu sudah tercatat di riwayat order',
+            });
+        }
+        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+    }
+}
+
 module.exports = {
     createMenu,
+    getAllMenus,
+    getMenuById,
+    updateMenu,
+    deleteMenu,
 };
