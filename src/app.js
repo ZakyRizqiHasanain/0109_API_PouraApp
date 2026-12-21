@@ -5,6 +5,7 @@ require('dotenv').config();
 const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const rawMaterialRoutes = require('./routes/rawMaterialRoutes');
+const menuRoutes = require('./routes/menuRoutes');
 
 const app = express();
 
@@ -22,6 +23,7 @@ app.get('/api/health', async (req, res) => {
 
 app.use('/api/auth', authRoutes);
 app.use('/api/raw-materials', rawMaterialRoutes);
+app.use('/api/menus', menuRoutes);
 
 const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, () => {
