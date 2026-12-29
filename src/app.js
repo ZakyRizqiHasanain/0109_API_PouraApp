@@ -6,6 +6,8 @@ const pool = require('./config/db');
 const authRoutes = require('./routes/authRoutes');
 const rawMaterialRoutes = require('./routes/rawMaterialRoutes');
 const menuRoutes = require('./routes/menuRoutes');
+const restockRoutes = require('./routes/restockRoutes');
+const orderRoutes = require('./routes/orderRoutes');
 
 const app = express();
 
@@ -24,6 +26,8 @@ app.get('/api/health', async (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/raw-materials', rawMaterialRoutes);
 app.use('/api/menus', menuRoutes);
+app.use('/api/restocks', restockRoutes);
+app.use('/api/orders', orderRoutes);
 
 const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, () => {
