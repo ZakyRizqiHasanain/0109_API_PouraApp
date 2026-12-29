@@ -26,13 +26,19 @@ poura_backend/
 │   ├── controllers/
 │   │   ├── authController.js              # Register, login, refresh token, dan logout
 │   │   ├── rawMaterialController.js       # CRUDS stok bahan baku & kalkulasi field dinamis
-│   │   └── menuController.js              # CRUDS katalog menu, resep, HPP & kuota porsi real-time
+│   │   ├── menuController.js              # CRUDS katalog menu, resep, HPP & kuota porsi real-time
+│   │   ├── restockController.js           # CRUDS pengadaan bahan & Weighted Moving Average
+│   │   └── orderController.js             # CRUDS transaksi kasir POS atomik & void
 │   ├── middlewares/
 │   │   └── authMiddleware.js              # Middleware verifyToken & requireRole (owner/kasir)
 │   ├── routes/
 │   │   ├── authRoutes.js                  # Routing /api/auth/*
 │   │   ├── rawMaterialRoutes.js           # Routing /api/raw-materials/*
-│   │   └── menuRoutes.js                  # Routing /api/menus/*
+│   │   ├── menuRoutes.js                  # Routing /api/menus/*
+│   │   ├── restockRoutes.js               # Routing /api/restocks/*
+│   │   └── orderRoutes.js                 # Routing /api/orders/*
+│   ├── utils/
+│   │   └── periodLock.js                  # Validasi penguncian periode laporan
 │   └── app.js                             # Entry point Express & health check
 ├── .env.example                           # Template variabel environment
 ├── .gitignore
@@ -94,3 +100,21 @@ poura_backend/
 | `POST` | `/api/menus` | `owner` | Tambah menu beserta daftar dinamis resep (`menu_recipes`) |
 | `PUT` | `/api/menus/:id` | `owner` | Perbarui menu beserta resep dan hitung ulang HPP & kuota porsi |
 | `DELETE` | `/api/menus/:id` | `owner` | Hapus menu (`409 Conflict` jika sudah tercatat di `order_items`) |
+
+### 5. Pengadaan / Restock Bahan Baku — CRUDS (`/api/restocks`)
+| Method | Endpoint | Akses | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/restocks` | `owner` | Daftar riwayat pengadaan + filter `?search=` (no. faktur/supplier/bahan) |
+| `GET` | `/api/restocks/:id` | `owner` | Detail transaksi restock beserta saldo bahan terkini |
+| `POST` | `/api/restocks` | `owner` | Catat pengadaan baru, tambah stok, & hitung *Weighted Moving Average* `unit_cost` |
+| `PUT` | `/api/restocks/:id` | `owner` | Koreksi catatan restock & sesuaikan selisih stok (`409` jika stok minus) |
+| `DELETE` | `/api/restocks/:id` | `owner` | Rollback stok & hapus restock (`409 Conflict` jika stok sudah terpakai transaksi) |
+
+### 6. Transaksi Pesanan Kasir POS & Riwayat — CRUDS (`/api/orders`)
+| Method | Endpoint | Akses | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/orders` | `owner`, `kasir` | Daftar riwayat transaksi, ringkasan metrik, & filter `?search=` |
+| `GET` | `/api/orders/:id` | `owner`, `kasir` | Detail nota transaksi beserta item, HPP, dan laba kotor |
+| `POST` | `/api/orders` | `owner`, `kasir` | Proses checkout atomik (`422` jika stok kurang), potong bahan, & hitung kembalian |
+| `PUT` | `/api/orders/:id` | `owner`, `kasir` | Perbarui info transaksi (pelanggan, metode bayar, nominal bayar) |
+| `DELETE` | `/api/orders/:id` | `owner`, `kasir` | Void transaksi & pulihkan stok bahan (`403` jika periode laporan dikunci) |
