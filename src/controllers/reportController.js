@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { sendServerError } = require('../utils/validation');
 
 async function getProfitLossReport(req, res) {
     try {
@@ -52,7 +53,7 @@ async function getProfitLossReport(req, res) {
             },
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'report.pnl', err);
     }
 }
 

@@ -1,6 +1,5 @@
 const pool = require('../config/db');
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const { isValidUuid, validateMaxLength, sendServerError } = require('../utils/validation');
 
 function computeStockStatus(currentStock, minStockAlert) {
     if (currentStock <= 0) return 'Habis';
@@ -56,6 +55,15 @@ function parseMaterialPayload(body) {
     if (!code || !name || !category || !unit) {
         return { error: 'Kode, nama, kategori, dan satuan bahan baku wajib diisi' };
     }
+    const lenErr = validateMaxLength([
+        { label: 'Kode bahan', value: code, max: 30 },
+        { label: 'Nama bahan', value: name, max: 120 },
+        { label: 'Kategori', value: category, max: 60 },
+        { label: 'Satuan', value: unit, max: 20 },
+    ]);
+    if (lenErr) {
+        return { error: lenErr };
+    }
     if (
         !Number.isFinite(currentStock) ||
         !Number.isFinite(minStockAlert) ||
@@ -98,7 +106,7 @@ async function createRawMaterial(req, res) {
             data: formatRawMaterialRow({ ...inserted.rows[0], used_in_menus_count: 0 }),
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'rawMaterial', err);
     }
 }
 
@@ -130,14 +138,14 @@ async function getAllRawMaterials(req, res) {
             data: items,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'rawMaterial', err);
     }
 }
 
 async function getRawMaterialById(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID bahan baku tidak valid' });
         }
 
@@ -176,14 +184,14 @@ async function getRawMaterialById(req, res) {
             },
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'rawMaterial', err);
     }
 }
 
 async function updateRawMaterial(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID bahan baku tidak valid' });
         }
 
@@ -230,14 +238,14 @@ async function updateRawMaterial(req, res) {
             data: formatRawMaterialRow(refreshed.rows[0]),
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'rawMaterial', err);
     }
 }
 
 async function deleteRawMaterial(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID bahan baku tidak valid' });
         }
 
@@ -266,7 +274,7 @@ async function deleteRawMaterial(req, res) {
                 message: 'Bahan baku tidak dapat dihapus karena masih terikat pada resep menu atau riwayat transaksi',
             });
         }
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'rawMaterial', err);
     }
 }
 

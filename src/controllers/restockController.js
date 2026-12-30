@@ -1,6 +1,5 @@
 const pool = require('../config/db');
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const { isValidUuid, validateMaxLength, sendServerError } = require('../utils/validation');
 
 function parseRestockPayload(body) {
     const rawMaterialId = typeof body.raw_material_id === 'string' ? body.raw_material_id.trim() : '';
@@ -12,11 +11,19 @@ function parseRestockPayload(body) {
             : null;
     const quantityAdded = Number(body.quantity_added);
 
-    if (!UUID_REGEX.test(rawMaterialId)) {
+    if (!isValidUuid(rawMaterialId)) {
         return { error: 'raw_material_id wajib dipilih dengan format UUID valid' };
     }
     if (!invoiceNumber || !supplierName) {
         return { error: 'Nomor faktur dan nama supplier wajib diisi' };
+    }
+    const lenErr = validateMaxLength([
+        { label: 'Nomor faktur', value: invoiceNumber, max: 50 },
+        { label: 'Nama supplier', value: supplierName, max: 120 },
+        { label: 'Catatan', value: notes, max: 1000 },
+    ]);
+    if (lenErr) {
+        return { error: lenErr };
     }
     if (!Number.isFinite(quantityAdded) || quantityAdded <= 0) {
         return { error: 'Kuantitas restock (quantity_added) harus lebih dari 0' };
@@ -139,7 +146,7 @@ async function createRestock(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'restock', err);
     } finally {
         client.release();
     }
@@ -175,14 +182,14 @@ async function getAllRestocks(req, res) {
             data: items,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'restock', err);
     }
 }
 
 async function getRestockById(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID restock tidak valid' });
         }
 
@@ -196,13 +203,13 @@ async function getRestockById(req, res) {
             data,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'restock', err);
     }
 }
 
 async function updateRestock(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID restock tidak valid' });
     }
 
@@ -237,10 +244,15 @@ async function updateRestock(req, res) {
             }
 
             const newStock = Number((rolledBackStock + quantityAdded).toFixed(2));
-            const baseStock = Math.max(rolledBackStock, 0);
+            const currentStockNum = Number(mat.current_stock);
             const currentCost = Number(mat.unit_cost);
+            const oldPurchaseCost = Number(oldRestock.purchase_unit_cost);
+            const preRestockValue = (currentStockNum * currentCost) - (oldQty * oldPurchaseCost);
+            const preRestockCost = rolledBackStock > 0
+                ? (preRestockValue >= 0 ? preRestockValue / rolledBackStock : currentCost)
+                : 0;
             const newUnitCost = newStock > 0
-                ? Number((((baseStock * currentCost) + (quantityAdded * purchaseUnitCost)) / (baseStock + quantityAdded)).toFixed(2))
+                ? Number((((rolledBackStock * preRestockCost) + (quantityAdded * purchaseUnitCost)) / newStock).toFixed(2))
                 : purchaseUnitCost;
 
             await client.query(
@@ -301,7 +313,7 @@ async function updateRestock(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'restock', err);
     } finally {
         client.release();
     }
@@ -309,7 +321,7 @@ async function updateRestock(req, res) {
 
 async function deleteRestock(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID restock tidak valid' });
     }
 
@@ -347,7 +359,7 @@ async function deleteRestock(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'restock', err);
     } finally {
         client.release();
     }

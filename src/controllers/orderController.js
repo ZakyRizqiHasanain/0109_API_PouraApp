@@ -1,7 +1,7 @@
 const pool = require('../config/db');
 const { isPeriodLocked } = require('../utils/periodLock');
+const { isValidUuid, validateMaxLength, sendServerError } = require('../utils/validation');
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const VALID_PAYMENT_METHODS = ['TUNAI', 'QRIS', 'DEBIT'];
 
 function generateReceiptNumber() {
@@ -25,6 +25,10 @@ function parseCreateOrderPayload(body) {
     if (!VALID_PAYMENT_METHODS.includes(paymentMethod)) {
         return { error: 'Metode pembayaran harus berupa TUNAI, QRIS, atau DEBIT' };
     }
+    const lenErr = validateMaxLength([{ label: 'Nama pelanggan', value: customerName, max: 100 }]);
+    if (lenErr) {
+        return { error: lenErr };
+    }
     if (!Number.isFinite(paymentAmount) || paymentAmount < 0) {
         return { error: 'Nominal pembayaran tidak valid' };
     }
@@ -36,7 +40,7 @@ function parseCreateOrderPayload(body) {
     for (const item of body.items) {
         const menuId = typeof item.menu_id === 'string' ? item.menu_id.trim() : '';
         const quantity = Number(item.quantity);
-        if (!UUID_REGEX.test(menuId) || !Number.isInteger(quantity) || quantity <= 0) {
+        if (!isValidUuid(menuId) || !Number.isInteger(quantity) || quantity <= 0) {
             return { error: 'Setiap item pesanan wajib memiliki menu_id valid dan quantity bilangan bulat > 0' };
         }
         mergedQuantities.set(menuId, (mergedQuantities.get(menuId) || 0) + quantity);
@@ -268,7 +272,7 @@ async function createOrder(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'order', err);
     } finally {
         client.release();
     }
@@ -311,14 +315,14 @@ async function getAllOrders(req, res) {
             data: orders,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'order', err);
     }
 }
 
 async function getOrderById(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID pesanan tidak valid' });
         }
 
@@ -339,14 +343,14 @@ async function getOrderById(req, res) {
             data: order,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'order', err);
     }
 }
 
 async function updateOrder(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID pesanan tidak valid' });
         }
 
@@ -366,6 +370,10 @@ async function updateOrder(req, res) {
             ? Number(req.body.payment_amount)
             : Number(existing.payment_amount);
 
+        const lenErr = validateMaxLength([{ label: 'Nama pelanggan', value: customerName, max: 100 }]);
+        if (lenErr) {
+            return res.status(400).json({ message: lenErr });
+        }
         if (!VALID_PAYMENT_METHODS.includes(paymentMethod)) {
             return res.status(400).json({ message: 'Metode pembayaran harus berupa TUNAI, QRIS, atau DEBIT' });
         }
@@ -395,13 +403,13 @@ async function updateOrder(req, res) {
             data: order,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'order.update', err);
     }
 }
 
 async function deleteOrder(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID pesanan tidak valid' });
     }
 
@@ -449,7 +457,7 @@ async function deleteOrder(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'order', err);
     } finally {
         client.release();
     }

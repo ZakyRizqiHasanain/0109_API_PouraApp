@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
+const { validateMaxLength, sendServerError } = require('../utils/validation');
 
 function generateTokens(user) {
     const accessToken = jwt.sign(
@@ -39,6 +40,15 @@ async function register(req, res) {
             });
         }
 
+        const lenErr = validateMaxLength([
+            { label: 'Nama', value: cleanName, max: 100 },
+            { label: 'Email', value: cleanEmail, max: 120 },
+            { label: 'Password', value: password, max: 128 },
+        ]);
+        if (lenErr) {
+            return res.status(400).json({ message: lenErr });
+        }
+
         const existing = await pool.query('SELECT id FROM users WHERE email = $1', [cleanEmail]);
         if (existing.rows.length > 0) {
             return res.status(409).json({ message: 'Email sudah terdaftar di sistem' });
@@ -64,7 +74,7 @@ async function register(req, res) {
             user,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'auth.register', err);
     }
 }
 
@@ -104,7 +114,7 @@ async function login(req, res) {
             },
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'auth.login', err);
     }
 }
 
@@ -141,21 +151,31 @@ async function refresh(req, res) {
             user,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'auth.refresh', err);
     }
 }
 
 async function logout(req, res) {
     try {
         const { refresh_token } = req.body;
-        if (!refresh_token) {
+        if (typeof refresh_token !== 'string' || !refresh_token.trim()) {
             return res.status(400).json({ message: 'Refresh token wajib dikirim untuk logout' });
         }
 
-        await pool.query('UPDATE users SET refresh_token = NULL WHERE refresh_token = $1', [refresh_token]);
+        let decoded;
+        try {
+            decoded = jwt.verify(refresh_token, process.env.JWT_REFRESH_SECRET, { ignoreExpiration: true });
+        } catch {
+            return res.status(401).json({ message: 'Refresh token tidak valid' });
+        }
+
+        await pool.query('UPDATE users SET refresh_token = NULL WHERE id = $1 AND refresh_token = $2', [
+            decoded.id,
+            refresh_token,
+        ]);
         return res.status(200).json({ message: 'Logout berhasil' });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'auth.logout', err);
     }
 }
 

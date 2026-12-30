@@ -1,7 +1,6 @@
 const pool = require('../config/db');
 const { isPeriodLocked } = require('../utils/periodLock');
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const { isValidUuid, validateMaxLength, sendServerError } = require('../utils/validation');
 
 function generateOpnameCode() {
     const now = new Date();
@@ -66,7 +65,7 @@ async function createOpname(req, res) {
     const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
     const physicalStock = Number(req.body.physical_stock);
 
-    if (!UUID_REGEX.test(rawMaterialId)) {
+    if (!isValidUuid(rawMaterialId)) {
         return res.status(400).json({ message: 'Bahan baku (raw_material_id) wajib dipilih dengan valid' });
     }
     if (!Number.isFinite(physicalStock) || physicalStock < 0) {
@@ -74,6 +73,13 @@ async function createOpname(req, res) {
     }
     if (!reason) {
         return res.status(400).json({ message: 'Alasan atau keterangan selisih opname wajib diisi' });
+    }
+    const lenErr = validateMaxLength([
+        { label: 'Kode opname', value: opnameCode, max: 50 },
+        { label: 'Alasan audit', value: reason, max: 200 },
+    ]);
+    if (lenErr) {
+        return res.status(400).json({ message: lenErr });
     }
 
     const client = await pool.connect();
@@ -131,7 +137,7 @@ async function createOpname(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'opname', err);
     } finally {
         client.release();
     }
@@ -153,13 +159,22 @@ async function getAllOpnames(req, res) {
         let items = result.rows.map(formatOpnameRow);
 
         if (search) {
-            items = items.filter((item) =>
-                item.opname_code.toLowerCase().includes(search) ||
-                item.raw_material_name.toLowerCase().includes(search) ||
-                item.raw_material_code.toLowerCase().includes(search) ||
-                item.reason.toLowerCase().includes(search) ||
-                item.discrepancy_status.toLowerCase().includes(search)
-            );
+            items = items.filter((item) => {
+                const d = new Date(item.opname_date);
+                const isoDate = !Number.isNaN(d.getTime()) ? d.toISOString().slice(0, 10) : '';
+                const idDate = !Number.isNaN(d.getTime())
+                    ? d.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                    : '';
+                return (
+                    item.opname_code.toLowerCase().includes(search) ||
+                    item.raw_material_name.toLowerCase().includes(search) ||
+                    item.raw_material_code.toLowerCase().includes(search) ||
+                    item.reason.toLowerCase().includes(search) ||
+                    item.discrepancy_status.toLowerCase().includes(search) ||
+                    isoDate.includes(search) ||
+                    idDate.includes(search)
+                );
+            });
         }
 
         return res.status(200).json({
@@ -167,14 +182,14 @@ async function getAllOpnames(req, res) {
             data: items,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'opname', err);
     }
 }
 
 async function getOpnameById(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID opname tidak valid' });
         }
 
@@ -188,13 +203,13 @@ async function getOpnameById(req, res) {
             data,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'opname', err);
     }
 }
 
 async function updateOpname(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID opname tidak valid' });
     }
 
@@ -206,6 +221,10 @@ async function updateOpname(req, res) {
     }
     if (!reason) {
         return res.status(400).json({ message: 'Alasan atau keterangan selisih opname wajib diisi' });
+    }
+    const lenErr = validateMaxLength([{ label: 'Alasan audit', value: reason, max: 200 }]);
+    if (lenErr) {
+        return res.status(400).json({ message: lenErr });
     }
 
     const client = await pool.connect();
@@ -260,7 +279,7 @@ async function updateOpname(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'opname', err);
     } finally {
         client.release();
     }
@@ -268,7 +287,7 @@ async function updateOpname(req, res) {
 
 async function deleteOpname(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID opname tidak valid' });
     }
 
@@ -314,7 +333,7 @@ async function deleteOpname(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'opname', err);
     } finally {
         client.release();
     }

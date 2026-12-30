@@ -1,6 +1,5 @@
 const pool = require('../config/db');
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const { isValidUuid, validateMaxLength, sendServerError } = require('../utils/validation');
 
 function parseMenuPayload(body) {
     const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
@@ -14,6 +13,15 @@ function parseMenuPayload(body) {
 
     if (!code || !name || !category) {
         return { error: 'Kode, nama, dan kategori menu wajib diisi' };
+    }
+    const lenErr = validateMaxLength([
+        { label: 'Kode menu', value: code, max: 30 },
+        { label: 'Nama menu', value: name, max: 120 },
+        { label: 'Kategori menu', value: category, max: 60 },
+        { label: 'Deskripsi', value: description, max: 1000 },
+    ]);
+    if (lenErr) {
+        return { error: lenErr };
     }
     if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
         return { error: 'Harga jual menu harus berupa angka >= 0' };
@@ -29,7 +37,7 @@ function parseMenuPayload(body) {
         const rawMaterialId = typeof item.raw_material_id === 'string' ? item.raw_material_id.trim() : '';
         const quantityNeeded = Number(item.quantity_needed);
 
-        if (!UUID_REGEX.test(rawMaterialId)) {
+        if (!isValidUuid(rawMaterialId)) {
             return { error: 'Format raw_material_id pada resep tidak valid' };
         }
         if (seenMaterialIds.has(rawMaterialId)) {
@@ -185,7 +193,7 @@ async function createMenu(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'menu', err);
     } finally {
         client.release();
     }
@@ -217,14 +225,14 @@ async function getAllMenus(req, res) {
             data: menus,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'menu', err);
     }
 }
 
 async function getMenuById(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID menu tidak valid' });
         }
 
@@ -239,13 +247,13 @@ async function getMenuById(req, res) {
             data: fullMenu,
         });
     } catch (err) {
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'menu', err);
     }
 }
 
 async function updateMenu(req, res) {
     const { id } = req.params;
-    if (!UUID_REGEX.test(id)) {
+    if (!isValidUuid(id)) {
         return res.status(400).json({ message: 'Format ID menu tidak valid' });
     }
 
@@ -300,7 +308,7 @@ async function updateMenu(req, res) {
         });
     } catch (err) {
         await client.query('ROLLBACK');
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'menu', err);
     } finally {
         client.release();
     }
@@ -309,7 +317,7 @@ async function updateMenu(req, res) {
 async function deleteMenu(req, res) {
     try {
         const { id } = req.params;
-        if (!UUID_REGEX.test(id)) {
+        if (!isValidUuid(id)) {
             return res.status(400).json({ message: 'Format ID menu tidak valid' });
         }
 
@@ -338,7 +346,7 @@ async function deleteMenu(req, res) {
                 message: 'Menu sudah tercatat di riwayat order',
             });
         }
-        return res.status(500).json({ message: 'Terjadi kesalahan server', error: err.message });
+        return sendServerError(res, 'menu', err);
     }
 }
 
