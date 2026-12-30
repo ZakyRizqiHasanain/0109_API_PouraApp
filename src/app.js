@@ -8,6 +8,8 @@ const rawMaterialRoutes = require('./routes/rawMaterialRoutes');
 const menuRoutes = require('./routes/menuRoutes');
 const restockRoutes = require('./routes/restockRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const opnameRoutes = require('./routes/opnameRoutes');
+const reportRoutes = require('./routes/reportRoutes');
 
 const app = express();
 
@@ -28,6 +30,8 @@ app.use('/api/raw-materials', rawMaterialRoutes);
 app.use('/api/menus', menuRoutes);
 app.use('/api/restocks', restockRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/stock-opnames', opnameRoutes);
+app.use('/api/reports', reportRoutes);
 
 const PORT = Number(process.env.PORT) || 3000;
 app.listen(PORT, () => {
