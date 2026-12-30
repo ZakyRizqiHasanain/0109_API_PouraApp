@@ -28,7 +28,9 @@ poura_backend/
 │   │   ├── rawMaterialController.js       # CRUDS stok bahan baku & kalkulasi field dinamis
 │   │   ├── menuController.js              # CRUDS katalog menu, resep, HPP & kuota porsi real-time
 │   │   ├── restockController.js           # CRUDS pengadaan bahan & Weighted Moving Average
-│   │   └── orderController.js             # CRUDS transaksi kasir POS atomik & void
+│   │   ├── orderController.js             # CRUDS transaksi kasir POS atomik & void
+│   │   ├── opnameController.js            # CRUDS audit stock opname & sinkronisasi stok
+│   │   └── reportController.js            # Rekapitulasi laporan laba-rugi otomatis
 │   ├── middlewares/
 │   │   └── authMiddleware.js              # Middleware verifyToken & requireRole (owner/kasir)
 │   ├── routes/
@@ -36,7 +38,9 @@ poura_backend/
 │   │   ├── rawMaterialRoutes.js           # Routing /api/raw-materials/*
 │   │   ├── menuRoutes.js                  # Routing /api/menus/*
 │   │   ├── restockRoutes.js               # Routing /api/restocks/*
-│   │   └── orderRoutes.js                 # Routing /api/orders/*
+│   │   ├── orderRoutes.js                 # Routing /api/orders/*
+│   │   ├── opnameRoutes.js                # Routing /api/stock-opnames/*
+│   │   └── reportRoutes.js                # Routing /api/reports/*
 │   ├── utils/
 │   │   └── periodLock.js                  # Validasi penguncian periode laporan
 │   └── app.js                             # Entry point Express & health check
@@ -118,3 +122,13 @@ poura_backend/
 | `POST` | `/api/orders` | `owner`, `kasir` | Proses checkout atomik (`422` jika stok kurang), potong bahan, & hitung kembalian |
 | `PUT` | `/api/orders/:id` | `owner`, `kasir` | Perbarui info transaksi (pelanggan, metode bayar, nominal bayar) |
 | `DELETE` | `/api/orders/:id` | `owner`, `kasir` | Void transaksi & pulihkan stok bahan (`403` jika periode laporan dikunci) |
+
+### 7. Audit Stock Opname & Laporan Laba-Rugi (`/api/stock-opnames` & `/api/reports/pnl`)
+| Method | Endpoint | Akses | Keterangan |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/stock-opnames` | `owner` | Daftar audit selisih stok + filter `?search=` (kode/bahan/alasan/status `Defisit`/`Surplus`/`Sesuai`) |
+| `GET` | `/api/stock-opnames/:id` | `owner` | Detail catatan audit stock opname |
+| `POST` | `/api/stock-opnames` | `owner` | Catat stok fisik aktual, hitung `discrepancy_qty` & `financial_impact`, sinkronkan stok |
+| `PUT` | `/api/stock-opnames/:id` | `owner` | Koreksi hasil hitung fisik atau alasan & hitung ulang selisih/laba-rugi |
+| `DELETE` | `/api/stock-opnames/:id` | `owner` | Hapus catatan opname & rollback stok (`403` jika periode dikunci, `409` jika stok minus) |
+| `GET` | `/api/reports/pnl` | `owner` | Rekapitulasi otomatis Omzet, Total HPP, Laba Kotor, Dampak Opname, Laba Bersih, & Valuasi Aset |
